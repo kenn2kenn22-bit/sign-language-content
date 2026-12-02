@@ -1,0 +1,46 @@
+name: SignLearn content quality
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  json-quality:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate JSON documents
+        shell: bash
+        run: |
+          set -euo pipefail
+          while IFS= read -r -d '' file; do
+            python3 -m json.tool "$file" >/dev/null
+            echo "Valid JSON: $file"
+          done < <(find . -type f -name '*.json' -not -path './.git/*' -print0)
+
+      - name: Confirm blocked examples are not approved
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          example = json.loads(Path('schemas/content-approval.example.json').read_text())
+          assert example['status'] == 'needs-rights-review'
+          assert example['approvedAt'] is None
+          assert example['approvedBy'] is None
+          assert example['rights']['commercialUse'] is False
+          print('Blocked approval example remains blocked.')
+
+          sign = json.loads(Path('packs/_template/sign-record.example.json').read_text())
+          assert sign['status'] == 'blocked-pending-clearance'
+          assert sign['mediaUrl'] is None
+          print('Template sign record remains media-free and blocked.')
+          PY
